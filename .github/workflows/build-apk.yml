@@ -1,0 +1,84 @@
+name: Build APK from ZIP
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - '**.zip'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Find and unzip project
+        id: unzip
+        run: |
+          set -e
+          ZIP=$(find . -type f -iname '*.zip' -not -path './.git/*' -not -path './extracted/*' | head -n 1)
+          if [ -z "$ZIP" ]; then
+            echo "::error::Repo me koi .zip file nahi mili"
+            exit 1
+          fi
+          echo "Using zip: $ZIP"
+          rm -rf extracted && mkdir extracted
+          unzip -q -o "$ZIP" -d extracted -x '__MACOSX/*'
+          SETTINGS=$(find extracted -type f \( -name 'settings.gradle.kts' -o -name 'settings.gradle' \) -not -path '*/__MACOSX/*' | awk '{ print length, $0 }' | sort -n | head -n 1 | cut -d' ' -f2-)
+          if [ -z "$SETTINGS" ]; then
+            echo "::error::Zip ke andar settings.gradle(.kts) nahi mili"
+            exit 1
+          fi
+          ROOT=$(dirname "$SETTINGS")
+          echo "Project root: $ROOT"
+          echo "root=$ROOT" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Build debug APK
+        working-directory: ${{ steps.unzip.outputs.root }}
+        run: |
+          if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+            chmod +x gradlew
+            ./gradlew assembleDebug --stacktrace
+          else
+            gradle assembleDebug --stacktrace
+          fi
+
+      - name: Collect APK
+        run: |
+          mkdir -p out
+          find "${{ steps.unzip.outputs.root }}" -path '*/build/outputs/apk/*' -name '*.apk' -exec cp {} out/ \;
+          ls -la out
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-apk
+          path: out/*.apk
+
+      - name: Publish APK as GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: APK build #${{ github.run_number }}
+          files: out/*.apk
+          fail_on_unmatched_files: true
