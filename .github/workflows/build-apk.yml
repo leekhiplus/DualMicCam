@@ -29,8 +29,9 @@ jobs:
           fi
           echo "Using zip: $ZIP"
           rm -rf extracted && mkdir extracted
-          unzip -q -o "$ZIP" -d extracted -x '__MACOSX/*'
-          SETTINGS=$(find extracted -type f \( -name 'settings.gradle.kts' -o -name 'settings.gradle' \) -not -path '*/__MACOSX/*' | awk '{ print length, $0 }' | sort -n | head -n 1 | cut -d' ' -f2-)
+          unzip -q -o "$ZIP" -d extracted
+          rm -rf extracted/__MACOSX
+          SETTINGS=$(find extracted -type f \( -name 'settings.gradle.kts' -o -name 'settings.gradle' \) | awk '{ print length, $0 }' | sort -n | head -n 1 | cut -d' ' -f2-)
           if [ -z "$SETTINGS" ]; then
             echo "::error::Zip ke andar settings.gradle(.kts) nahi mili"
             exit 1
@@ -45,8 +46,13 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      # Runner me Android SDK pehle se installed hai; sirf licenses accept karni hain.
+      - name: Accept Android SDK licenses
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKM=$(ls -d "$SDK"/cmdline-tools/*/bin/sdkmanager | head -n 1)
+          echo "Using $SDKM"
+          yes | "$SDKM" --licenses > /dev/null || true
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
